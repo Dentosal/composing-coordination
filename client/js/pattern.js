@@ -103,7 +103,7 @@ export class PatternEditor {
    *   getOrders:()=>import('./types.js').Orders, onChange:()=>void, onSpace?:()=>void,
    *   onSelect?:()=>void, onVolume?:()=>void,
    *   onAudition?:(lane:number, note:number, vel:number)=>void,
-   *   onAddTrack?:()=>void, canAddTrack?:()=>boolean, onBars?:(delta:number)=>void, getBars?:()=>number,
+   *   onAddTrack?:()=>void, canAddTrack?:()=>boolean, onBars?:(delta:number)=>void, onCopyBars?:(n:number)=>void, getBars?:()=>number,
    *   isMuted?:(id:string)=>boolean, isSolo?:(id:string)=>boolean, isAudible?:(id:string)=>boolean,
    *   onToggleMute?:(id:string)=>void, onToggleSolo?:(id:string)=>void,
    *    *   onPlay?:(kind:'cursor'|'region', fromRow:number, toRow?:number)=>void}} opts
@@ -1432,7 +1432,11 @@ export class PatternEditor {
       const bars = this.o.getBars?.() ?? 0;
       const btn = (delta, text, title, off) => h('button.roll-len-btn', { type: 'button', title, 'aria-label': title, disabled: off,
         onmousedown: (e) => e.stopPropagation(), onclick: () => this.o.onBars(delta) }, text);
-      return h('div.roll-len', btn(-1, '−', 'Remove the last bar', bars <= 1), btn(1, '+', 'Add a bar at the end', bars >= 64));
+      const copy = (n, text, title, off) => h('button.roll-len-btn.copy', { type: 'button', title, 'aria-label': title, disabled: off,
+        onmousedown: (e) => e.stopPropagation(), onclick: () => this.o.onCopyBars(n) }, text);
+      return h('div.roll-len', btn(-1, '−', 'Remove the last bar', bars <= 1), btn(1, '+', 'Add a bar at the end', bars >= 64),
+        this.o.onCopyBars ? copy(1, '⧉1', 'Add a copy of the last bar at the end', bars + 1 > 64) : null,
+        this.o.onCopyBars ? copy(4, '⧉4', 'Add a copy of the last 4 bars at the end', bars < 4 || bars + 4 > 64) : null);
     };
     const head = h('div.roll-row.head');
     const lp = this.loop;

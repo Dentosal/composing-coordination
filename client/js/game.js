@@ -628,6 +628,8 @@ export class Game {
       onAddTrack: this.unlimited ? () => this.addTrack() : null,
       // Freeform: the buttons at the right end of the roll make the song one bar longer or shorter.
       onBars: this.freeform ? (delta) => this.setBars(this.st.config.bars + delta) : null,
+      // ...and the copy buttons beside them extend it with a repeat of its last 1 or 4 bars.
+      onCopyBars: this.freeform ? (n) => this.copyLastBars(n) : null,
       getBars: () => this.st.config.bars,
       canAddTrack: () => this.orders.lanes.length < MAX_UNLIMITED_TRACKS,
       getLoop: () => this.loop,
@@ -779,15 +781,35 @@ export class Game {
     if (!this.freeform || !Number.isFinite(bars) || bars < 1 || bars > MAX_FREEFORM_BARS || bars === cfg.bars) return;
     const total = bars * cfg.rows_per_bar;
     const loses = this.orders.lanes.some((l) => l.steps.some((s) => s.row >= total) || (l.fx ?? []).some((f) => f.row >= total));
-    if (loses && !confirm(`Shorten the song to ${bars} bar${bars === 1 ? '' : 's'}? The notes and effects after the end are deleted.`)) return;
+    if (loses && !confirm(`Shorten the song to ${bars} bar${bars === 1 ? '' : 's'}? The notes and effects after the end are deleted.`)) return false;
     try {
       await this.enqueue(() => this.saveNow()); // the server drops what is past the end from its copy; make sure it has the latest
       await api.setBars(this.sid, this.token, bars);
     } catch (e) {
       alert(e.message);
-      return;
+      return false;
     }
     this.applyBars(bars);
+    return true;
+  }
+
+  /** Freeform: make the song `n` bars longer, the new bars a copy of the last `n` (notes and effects of every track). */
+  async copyLastBars(n) {
+    const cfg = this.st.config;
+    const old = cfg.bars;
+    if (!this.freeform || n < 1 || n > old || old + n > MAX_FREEFORM_BARS) return;
+    if (!(await this.setBars(old + n))) return;
+    const span = n * cfg.rows_per_bar;
+    const from = (old - n) * cfg.rows_per_bar;
+    const to = old * cfg.rows_per_bar;
+    const inSrc = (x) => x.row >= from && x.row < to;
+    for (const lane of this.orders.lanes) {
+      lane.steps.push(...lane.steps.filter(inSrc).map((s) => ({ ...structuredClone(s), row: s.row + span })));
+      const fx = (lane.fx ?? []).filter(inSrc).map((f) => ({ ...structuredClone(f), row: f.row + span }));
+      if (fx.length) lane.fx.push(...fx);
+    }
+    this.pattern.render();
+    this.touch();
   }
 
   /**
