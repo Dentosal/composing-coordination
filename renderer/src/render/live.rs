@@ -7,9 +7,10 @@
 use super::master::Master;
 use super::voice::{inst_bus, play_note, seat_noise, InstBus};
 use super::{RenderConfig, SAMPLE_RATE};
-use crate::orders::Orders;
+use crate::orders::{NodeKind, Orders};
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::sync::Arc;
 use web_audio_api::context::{BaseAudioContext, OfflineAudioContext};
 use web_audio_api::AudioBuffer;
 
@@ -150,6 +151,24 @@ impl Player<'_> {
                                 .clone()
                         });
                         self.buses.insert(key.clone(), (wanted, ib));
+                    } else if *self.buses[&key].1.inst != *inst {
+                        // A patch edit that leaves the bus settings alone: the bus stays (notes still ringing keep
+                        // it), and the notes from here on are built from the new patch, with its noise buffers.
+                        let seat = part.seat;
+                        let noise = &mut self.noise;
+                        let ib = &mut self.buses.get_mut(&key).unwrap().1;
+                        let mut bufs = HashMap::new();
+                        for n in &inst.nodes {
+                            if let NodeKind::Noise { color } = &n.kind {
+                                let buf = noise
+                                    .entry((seat, inst.id.clone(), n.id.clone(), format!("{color:?}")))
+                                    .or_insert_with(|| seat_noise(cfg, seat, &inst.id, &n.id, *color))
+                                    .clone();
+                                bufs.insert(n.id.clone(), buf);
+                            }
+                        }
+                        ib.inst = Arc::new(inst.clone());
+                        ib.noise = Arc::new(bufs);
                     }
                     play_note(ctx, cfg, part.seat, &self.buses[&key].1, lane, note, step.vel, row, end_row, t_row);
                 }

@@ -88,3 +88,29 @@ fn an_edit_is_heard_from_the_next_rows_and_stop_ends_the_run() {
     // It stops within a few quanta of being asked to.
     assert!(live.len() >= 12 * row && live.len() < 12 * row + 8 * 128, "stopped at {} frames", live.len());
 }
+
+#[test]
+fn a_patch_edit_is_heard_from_the_next_note() {
+    // A hat on every other row; after four rows its patch is edited so that it makes no sound. The edit leaves the
+    // instrument's level and sends alone (the bus stays), so only the patch itself says the notes must change.
+    let row = (CFG.row_secs() * 48000.0) as usize;
+    let hat = preset("hat");
+    let orders = |inst: Instrument| Orders {
+        lanes: vec![Lane { instrument: inst.id.clone(), steps: (0..32).step_by(2).map(|r| Step { row: r, note: Some(60), vel: 100 }).collect(), fx: vec![] }],
+        instruments: vec![inst],
+    };
+    let mut silent = hat.clone();
+    silent.edges.clear(); // nothing reaches the output
+    let edit = 4 * row;
+    let live = play(
+        Transport { start: 0, loop_start: 0, loop_end: CFG.total_rows() },
+        vec![LivePart { seat: 0, orders: orders(hat) }],
+        24 * row,
+        vec![(edit, Command { parts: Some(vec![LivePart { seat: 0, orders: orders(silent) }]), stop: false })],
+    );
+    let peak = |s: &[f32]| s.iter().fold(0f32, |m, x| m.max(x.abs()));
+    let before = peak(&live[..edit]);
+    let later = peak(&live[16 * row..24 * row]); // past the last old hit's release and most of its echoes
+    assert!(before > 0.05, "the hat plays: {before}");
+    assert!(later < before * 0.05, "the edited patch is heard: {later} vs {before}");
+}
